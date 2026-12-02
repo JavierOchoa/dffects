@@ -544,6 +544,20 @@ export function createWorld(renderer) {
   // ---------------------------------------------------------------------------
   const base = { y: 1.25 };
   let flickerT = 0;
+
+  // Honour the OS reduced-motion setting, live. It covers two different harms here:
+  //  - photosensitivity: the failing lamp flickers at ~4.9 Hz, inside the 3-30 Hz band
+  //    associated with photosensitive seizures, and the TVs flicker too;
+  //  - vestibular sensitivity: head sway reaches ~14 degrees of continuous oscillation
+  //    at deep sedation, which is a nausea trigger.
+  // What it deliberately does NOT remove is the droop, the eyelids and the nodding: those
+  // are slow, single movements rather than oscillation or flashing, and they are the
+  // content of the module rather than decoration on it.
+  const motionQuery = typeof matchMedia === 'function'
+    ? matchMedia('(prefers-reduced-motion: reduce)')
+    : null;
+  let calm = !!motionQuery?.matches;
+  motionQuery?.addEventListener?.('change', (e) => { calm = e.matches; });
   let tvAccum = 0;
   let dayness = 0;
   const eyeWorld = new THREE.Vector3();
@@ -637,16 +651,17 @@ export function createWorld(renderer) {
     ped.children[3].rotation.x = -Math.sin(ph) * 0.5;
     ped.position.y = Math.abs(Math.sin(ph)) * 0.03;
 
-    // one lamp with a failing ballast — a real-world flicker, useful as a strobe reference
+    // one lamp with a failing ballast — a real-world flicker, useful as a strobe reference.
+    // Held steady under reduced motion: see `calm` above.
     flickerT += dt;
-    const f = 0.82 + 0.18 * (Math.sin(flickerT * 31) > 0.7 ? 0.2 : 1);
+    const f = calm ? 1 : 0.82 + 0.18 * (Math.sin(flickerT * 31) > 0.7 ? 0.2 : 1);
     lamps[2].sl.intensity = 950 * f * (1 - dayness);
     lamps[2].cone.material.uniforms.uIntensity.value = 1.15 * f * (1 - dayness);
 
     // televisions behind curtains. Throttled: recolouring re-uploads the instance buffer,
     // and nobody can read a TV flicker at 60 Hz from across a street anyway.
     tvAccum += dt;
-    if (tvAccum > 0.08 && tvWindows.length && dayness < 0.9) {
+    if (tvAccum > 0.08 && tvWindows.length && dayness < 0.9 && !calm) {
       tvAccum = 0;
       for (const { mesh, index } of tvWindows) {
         const k = index * 0.37;
@@ -661,13 +676,15 @@ export function createWorld(renderer) {
     dust.rotation.y += dt * 0.004;
 
     // ---- head pose: this is where sedation becomes embodied -----------------
+    // Oscillation is damped under reduced motion; the droop is kept (see `calm`).
+    const sway = pose.sway * (calm ? 0.2 : 1);
     const breath = Math.sin(t * (s.resp / 60) * Math.PI * 2) * (0.004 + 0.004 * (1 - s.sedation));
     head.position.y = base.y + breath - pose.droop * 0.26;
-    head.position.x = Math.sin(t * 0.21) * 0.012 * pose.sway;
-    head.rotation.x = -pose.droop * 0.72 + Math.sin(t * 0.17) * 0.006 * pose.sway;
-    head.rotation.z = pose.roll + Math.sin(t * 0.13) * 0.004 * pose.sway;
+    head.position.x = Math.sin(t * 0.21) * 0.012 * sway;
+    head.rotation.x = -pose.droop * 0.72 + Math.sin(t * 0.17) * 0.006 * sway;
+    head.rotation.z = pose.roll + Math.sin(t * 0.13) * 0.004 * sway;
     // the observer is turned toward the far pavement: the sign, the clock, the traffic
-    head.rotation.y = 0.26 + Math.sin(t * 0.09) * 0.03 * pose.sway;
+    head.rotation.y = 0.26 + Math.sin(t * 0.09) * 0.03 * sway;
 
     // The mirror needs this frame's transforms, not last frame's.
     scene.updateMatrixWorld(true);

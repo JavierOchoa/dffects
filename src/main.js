@@ -306,12 +306,8 @@ addEventListener('keydown', (e) => {
 });
 document.querySelector('#scenarioSeg button.on').click();
 
-// The framing comes before the simulation: on a first visit, open the sources sheet so
-// nobody meets this as entertainment.
-if (!localStorage.getItem('dffects.seen')) {
-  $('sheet').hidden = false;
-  localStorage.setItem('dffects.seen', '1');
-}
+// The sheet is one click away rather than forced open — people can look at the thing
+// first and find out where the numbers came from when they want to.
 
 // ---------------------------------------------------------------------------
 // loop

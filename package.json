@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Educational visualisation of how drugs alter perception and physiology. First module: fentanyl.",
+  "description": "A side project: what the research says a drug does to your vision, rendered. First module: fentanyl.",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
@@ -14,5 +14,6 @@
   },
   "devDependencies": {
     "vite": "^5.4.10"
-  }
+  },
+  "license": "MIT"
 }

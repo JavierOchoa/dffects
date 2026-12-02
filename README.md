@@ -1,13 +1,17 @@
 # dffects
 
-A full-screen, real-time visualisation of what a drug does to a person: what their vision
-actually becomes, what their body is doing while it happens, and how long it lasts.
+A side project: I wanted to know what the research actually says a drug does to your
+vision, so I built a thing that renders it. Every visual channel is wired to a published
+measurement rather than to vibes.
 
 First module: **fentanyl**.
 
-This is a public-health education tool. It contains no dosing information, no routes, no
-sourcing, and nothing that would help anyone use a drug. What it contains is the measured
-physiology, rendered.
+<sub>If someone may be overdosing — unresponsive, slow or stopped breathing, gurgling or
+snoring sounds, blue-grey lips, pinpoint pupils — call emergency services, give naloxone if
+you have it, and stay with them; it wears off before fentanyl does.
+[SAMHSA 1-800-662-4357](https://www.samhsa.gov/find-help/helplines/national-helpline) ·
+[free naloxone by mail](https://nextdistro.org/naloxone) ·
+[UK: FRANK 0300 123 6600](https://talktofrank.com/)</sub>
 
 ```bash
 npm install
@@ -128,7 +132,8 @@ redistributes. That would be the most dangerous inaccuracy the tool could contai
 ## Honest limits
 
 - Perception cannot be rendered. This is a defensible analogy calibrated to numbers, not a
-  recording of anyone's experience.
+  recording of anyone's experience. I am not a clinician and this has not been reviewed by
+  one — it is a hobby project that takes its numbers seriously, nothing more.
 - Individual variation dominates reality: tolerance, co-use (benzodiazepines, xylazine,
   alcohol) and batch potency matter more than anything modelled here.
 - Euphoria is deliberately under-dramatised. The qualitative literature is ambivalent —
@@ -136,12 +141,21 @@ redistributes. That would be the most dangerous inaccuracy the tool could contai
   rendering reward as enticing would make this both a worse education tool and a dishonest
   one.
 
-## If you are here because of someone real
+## Accessibility
 
-Overdose signs: unresponsive, slow or stopped breathing, gurgling or snoring sounds,
-blue-grey lips or fingertips, pinpoint pupils. Call emergency services, give naloxone,
-start rescue breathing, stay with them. Naloxone wears off before fentanyl does, so a second
-dose may be needed.
+The simulation honours the operating system's **reduced-motion** setting
+(`prefers-reduced-motion: reduce`), live. With it on, the failing street lamp no longer
+flickers (it runs at ~4.9 Hz, inside the 3–30 Hz band associated with photosensitive
+seizures), the televisions hold steady, and head sway is damped to a fifth. The drooping
+eyelids and nodding are kept: they are slow, single movements rather than flashing or
+oscillation, and they are the content of the module rather than decoration on it.
+
+## Contributing
+
+Corrections to the model or the sources are very welcome — please bring a citation.
+
+One ground rule: no dosing, routes or sourcing, and nothing that makes it look fun. The
+whole point is that it matches the research, and the research is not flattering.
 
 ## Development notes
 

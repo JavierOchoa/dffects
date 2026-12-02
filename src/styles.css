@@ -257,6 +257,13 @@ kbd {
   padding: 14px 16px;
   border-radius: 0 10px 10px 0;
 }
+.sheet-inner a {
+  color: var(--accent);
+  text-decoration-color: rgba(127, 211, 255, 0.45);
+  text-underline-offset: 2px;
+  white-space: nowrap;
+}
+.sheet-inner a:hover { text-decoration-color: var(--accent); }
 .sheet-inner table { width: 100%; border-collapse: collapse; margin-top: 10px; }
 .sheet-inner th, .sheet-inner td {
   text-align: left;
