@@ -1,0 +1,12 @@
+import puppeteer from 'puppeteer';
+const b = await puppeteer.launch({headless:true,args:['--no-sandbox','--enable-unsafe-swiftshader','--use-gl=angle','--use-angle=swiftshader']});
+const p = await b.newPage(); await p.setViewport({width:1280,height:760});
+p.on('pageerror',e=>console.log('pageerror',e.message));
+await p.evaluateOnNewDocument(() => localStorage.setItem('dffects.seen','1'));
+await p.goto('http://localhost:4317',{waitUntil:'networkidle0'});
+await new Promise(r=>setTimeout(r,2000));
+await p.evaluate(()=>{window.__raw=true; document.getElementById('hud').style.display='none';});
+await new Promise(r=>setTimeout(r,800));
+console.log(await p.evaluate(()=>JSON.stringify(window.__dbg)));
+await p.screenshot({path:'/tmp/dshots/raw.png'});
+await b.close();

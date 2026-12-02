@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>dffects — Fentanyl: a perceptual & physiological simulation</title>
+    <link rel="stylesheet" href="/src/styles.css" />
+  </head>
+  <body>
+    <canvas id="view"></canvas>
+
+    <!-- Fullscreen overlay: first-person "eye" layer (eyelids, nod blackouts) is drawn in WebGL.
+         This DOM layer holds the instruments. -->
+    <div id="caption" hidden><b id="capTitle"></b><span id="capSub"></span></div>
+
+    <div id="hud">
+      <header id="topbar">
+        <div class="brand">dffects<span>/ fentanyl</span></div>
+        <div id="phase" class="phase">— baseline —</div>
+        <button id="infoBtn" class="ghost" title="Science & sources">science &amp; sources</button>
+      </header>
+
+      <aside id="vitals">
+        <div class="vital">
+          <label>time since dose</label>
+          <strong id="vClock">00:00</strong>
+          <small id="vSpeed">1× real time</small>
+        </div>
+        <div class="vital">
+          <label>pupil diameter</label>
+          <strong><span id="vPupil">4.2</span> mm</strong>
+          <div class="bar"><i id="bPupil"></i></div>
+          <small>miosis — pinpoint pupils</small>
+        </div>
+        <div class="vital">
+          <label>respiratory rate</label>
+          <strong><span id="vResp">14</span> /min</strong>
+          <div class="bar"><i id="bResp"></i></div>
+          <small id="vRespNote">regular</small>
+        </div>
+        <div class="vital">
+          <label>SpO₂ (blood oxygen)</label>
+          <strong><span id="vSpo2">98</span> %</strong>
+          <div class="bar"><i id="bSpo2"></i></div>
+          <small id="vSpo2Note">normal</small>
+        </div>
+        <div class="vital">
+          <label>sedation / responsiveness</label>
+          <strong id="vSed">awake, alert</strong>
+          <div class="bar"><i id="bSed"></i></div>
+          <small id="vSedNote">MOAA/S-like scale</small>
+        </div>
+        <div class="vital">
+          <label>effect-site concentration</label>
+          <canvas id="curve" width="260" height="78"></canvas>
+          <small>modelled Cₑ (normalised)</small>
+        </div>
+      </aside>
+
+      <section id="notes">
+        <h4>what you are seeing</h4>
+        <ul id="noteList"></ul>
+      </section>
+
+      <footer id="controls">
+        <div class="row">
+          <button id="playBtn" class="primary">▶ start</button>
+          <div class="scrub">
+            <input id="time" type="range" min="0" max="240" step="0.05" value="0" />
+            <div class="ticks">
+              <span style="left:0%">0</span>
+              <span style="left:12.5%">30m</span>
+              <span style="left:25%">1h</span>
+              <span style="left:50%">2h</span>
+              <span style="left:75%">3h</span>
+              <span style="left:100%">4h</span>
+            </div>
+          </div>
+          <div class="speeds" role="group" aria-label="playback speed">
+            <button data-s="1" class="on">1×</button>
+            <button data-s="10">10×</button>
+            <button data-s="60">60×</button>
+            <button data-s="300">300×</button>
+          </div>
+        </div>
+        <div class="row small">
+          <div class="seg" id="scenarioSeg" role="group" aria-label="scenario">
+            <button data-scn="clinical" class="on">clinical analgesic dose</button>
+            <button data-scn="recreational">high, non-medical dose</button>
+            <button data-scn="overdose">overdose trajectory</button>
+            <button data-scn="tolerant">daily user (tolerant)</button>
+          </div>
+          <div class="seg" id="ambientSeg" role="group" aria-label="ambient light" title="Ambient light sets where the pupil starts, and so how much the drug has left to take">
+            <button data-amb="0" class="on">night</button>
+            <button data-amb="1">daylight</button>
+          </div>
+          <label class="chk"><input id="naloxone" type="checkbox" /> naloxone given at current time</label>
+          <span class="hint">drag the slider · <kbd>space</kbd> play · <kbd>←/→</kbd> scrub</span>
+        </div>
+      </footer>
+    </div>
+
+    <div id="sheet" hidden>
+      <div class="sheet-inner">
+        <button id="sheetClose" class="ghost close">close ✕</button>
+        <h2>What this simulation is — and what it is not</h2>
+        <p class="warn">
+          This is a <strong>public-health education tool</strong>. It is not a drug experience, not a guide to use, and it
+          contains no information about obtaining, preparing or dosing anything. Illicitly manufactured fentanyl is the
+          leading driver of overdose deaths; there is no safe non-medical dose because potency varies wildly between batches.
+          <br /><br />
+          <strong>Overdose signs:</strong> unresponsive, slow or stopped breathing, gurgling/snoring sounds, blue-grey lips or
+          fingertips, pinpoint pupils. <strong>Act:</strong> call emergency services, give naloxone, start rescue breathing,
+          stay with the person. Naloxone is short-acting — fentanyl can outlast it, so re-dosing may be needed.
+        </p>
+
+        <h3>How the visuals are derived</h3>
+        <p>
+          Nothing here is "what a trip looks like". Every visual channel is bound to a measurable, published effect, and the
+          interface tells you which one. Opioids are not hallucinogens: they do not generate imagery. What they change is
+          <em>how much light reaches the retina</em>, <em>how well the eye focuses and tracks</em>, <em>how awake the cortex
+          is</em>, and — at higher exposure — <em>how much oxygen the brain gets</em>.
+        </p>
+        <table>
+          <thead><tr><th>On screen</th><th>Mechanism</th><th>Evidence</th></tr></thead>
+          <tbody>
+            <tr>
+              <td>Scene dims, light sources lose their sparkle, contrast flattens</td>
+              <td>µ-opioid–mediated <strong>miosis</strong> (Edinger–Westphal disinhibition). A pinpoint pupil admits a small
+                fraction of the light a 4 mm pupil does, and depth of field increases.</td>
+              <td>Pupil 4.2 → 2.6 mm at 20 min in opioid-naïve volunteers (3.5 → 2.2 mm in daily users): van Lemmen et&nbsp;al.,
+                <em>Anesthesiology</em> 2025/26. ≥35 % diameter reduction, max at ~8 min, response lasting &gt;1 h: Asbury,
+                <em>Anaesthesia</em> 1986.</td>
+            </tr>
+            <tr>
+              <td>Soft blur that worsens near the edges; text on signs stops resolving</td>
+              <td>Reduced accommodation and convergence, slowed saccades; "blurred vision" is a labelled adverse effect of
+                every fentanyl product.</td>
+              <td>FDA fentanyl labelling; opioid ocular-effect reviews.</td>
+            </tr>
+            <tr>
+              <td>Warm, heavy, "wrapped in a blanket" colour cast and slow drift of the whole frame</td>
+              <td>Subjective rush/warmth and body heaviness reported consistently by people who use illicit fentanyl;
+                sensation of time compressing.</td>
+              <td>Ciccarone, Ondocsin &amp; Mars, <em>Int J Drug Policy</em> 2017 ("more intense rush… shorter duration,
+                typically 1–2 hours"); Urmanche et&nbsp;al. 2022 (deep "nod" with lost time); Rigg &amp; Kusiak,
+                <em>Harm Reduct J</em> 2023 ("no gradual high… straight into nodding out").</td>
+            </tr>
+            <tr>
+              <td>Eyelids descend; the frame droops and recovers; seconds-to-minutes of black</td>
+              <td><strong>Ptosis and sedation</strong> ("nodding"): micro-sleeps with loss of postural head control. The clock
+                keeps running during blackouts — that is the reported "a whole hour went by".</td>
+              <td>Urmanche et&nbsp;al. 2022; Rigg &amp; Kusiak 2023.</td>
+            </tr>
+            <tr>
+              <td>Breath counter slows; in the overdose track, pauses</td>
+              <td>µ-opioid depression of brainstem respiratory rhythm generators — the mechanism that actually kills. Rate
+                falls before awareness does, which is why overdose is silent.</td>
+              <td>Human opioid-induced respiratory depression studies (van Lemmen et&nbsp;al.); clinical pharmacology reviews —
+                analgesia within 1–2 min of IV administration, peak effect ~5 min.</td>
+            </tr>
+            <tr>
+              <td>The same dose looks far milder in daylight</td>
+              <td>Ambient light sets the <strong>starting</strong> pupil, and therefore how much the drug has left to
+                take. Dark-adapted, a pupil has 4–7&nbsp;mm to lose; in daylight it already sits near its floor at
+                2–3&nbsp;mm, so the same constriction removes a smaller share of a vastly larger light flux — and
+                adaptation absorbs most of the remainder.</td>
+              <td>Standard photopic/scotopic pupil ranges. It is also why clinical pupillometry is specified under
+                controlled illumination, and why roadside pupil checks are done with a torch.</td>
+            </tr>
+            <tr>
+              <td>Colour drains (reds first), periphery closes in, grey-out</td>
+              <td><strong>Hypoxia</strong>, only in the overdose track. The retina is metabolically extreme; peripheral
+                (rod-rich) sensitivity falls faster than central, and red-green discrimination degrades first.</td>
+              <td>Horng et&nbsp;al. 2008 (peripheral sensitivity −8.3 dB vs −6.1 dB central at SaO₂ 64 %); Connolly &amp; Barbur
+                2009; Hovis et&nbsp;al. 2012; reviewed in Wang et&nbsp;al., 2023.</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <h3>The time axis is real</h3>
+        <p>
+          At 1× the simulation runs in real minutes. The curve is a three-exponential plasma model for fentanyl convolved with
+          a first-order effect-site transfer (k<sub>e0</sub>), the standard way anaesthesia models the lag between blood and
+          brain. It reproduces the published landmarks: effect begins in <strong>1–2 min</strong> (IV), peaks at
+          <strong>~5 min</strong>, maximal miosis at <strong>~8 min</strong>, a subjective high of <strong>1–2 h</strong>, and a
+          long terminal tail (t½ ≈ 3–4 h) that outlives naloxone. Withdrawal typically begins hours after the high ends —
+          reported at ~6–7 h — which is the part of the curve users describe as "you get sick a lot faster".
+        </p>
+        <h3>Honest limits</h3>
+        <ul>
+          <li>Perception cannot be rendered. This is a defensible analogy, calibrated to numbers, not a recording.</li>
+          <li>Individual variation is enormous: tolerance, co-use (especially benzodiazepines, xylazine, alcohol), and batch
+            potency dominate real outcomes.</li>
+          <li>Euphoria is deliberately under-dramatised. Rendering reward as something enticing would make this a worse
+            education tool and a dishonest one — the research record is ambivalent, with many users describing the fentanyl
+            high as "dirty", "murky" and too short.</li>
+        </ul>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

@@ -1,0 +1,16 @@
+node_modules/
+dist/
+*.local
+
+# editor / OS
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# logs
+*.log
+npm-debug.log*
+
+# screenshot harness output (tools/ write to /tmp, but just in case)
+screenshots/
