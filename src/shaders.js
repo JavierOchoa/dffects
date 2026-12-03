@@ -23,7 +23,8 @@ export const eyeUniforms = () => ({
   uFade: { value: 0 }, // micro-sleep / loss of consciousness
   uDouble: { value: 0 }, // convergence failure -> diplopia
   uGrain: { value: 0 }, // quantal noise at low retinal illuminance
-  uPulse: { value: 0 }, // phosphene throb, locked to the breath counter
+  uPulse: { value: 0 }, // phosphene throb
+  uPulseHz: { value: 0.9 }, // ...at the modelled heart or breath rate
 });
 
 export const eyeVertex = /* glsl */ `
@@ -41,7 +42,7 @@ export const eyeFragment = /* glsl */ `
   uniform sampler2D tDiffuse;
   uniform vec2 uRes;
   uniform float uTime, uLight, uAdapt, uBlur, uGlow, uDesat, uRedLoss, uWarm,
-                uVignette, uLid, uFade, uDouble, uGrain, uPulse;
+                uVignette, uLid, uFade, uDouble, uGrain, uPulse, uPulseHz;
 
   const float TAU = 6.2831853;
 
@@ -138,8 +139,10 @@ export const eyeFragment = /* glsl */ `
     float vig = 1.0 - clamp(uVignette, 0.0, 1.0) * smoothstep(0.12, 1.25, r);
     col *= vig;
 
-    // --- phosphene throb, locked to respiration ------------------------------
-    col *= 1.0 + uPulse * 0.1 * sin(uTime * TAU * 0.9) * smoothstep(0.2, 1.0, r);
+    // --- phosphene throb, at the modelled rate --------------------------------
+    // Driven by respiration under hypoxia, and by heart rate where tachycardia is the
+    // dominant sensation. Peripheral, because that is where a pulse is actually seen.
+    col *= 1.0 + uPulse * 0.1 * sin(uTime * TAU * uPulseHz) * smoothstep(0.2, 1.0, r);
 
     // scene is linear up to here; everything below is display-referred
     col = tonemap(col * 1.15);

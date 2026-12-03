@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { createWorld } from './scene.js';
 import { eyeFragment, eyeUniforms, eyeVertex } from './shaders.js';
-import { SCENARIOS, curve, notes, phaseName, sedationLabel, state } from './pharmaco.js';
+import { DRUGS, DRUG_ORDER } from './drugs/index.js';
 
 // ---------------------------------------------------------------------------
 // renderer: scene -> linear HDR target -> "eye" pass -> screen
@@ -56,92 +56,65 @@ resize();
 // ---------------------------------------------------------------------------
 const sim = {
   t: 0, // minutes since administration
-  tMax: 240,
   speed: 1, // × real time
   playing: false,
-  scenario: 'clinical',
-  naloxoneAt: null,
+  drug: 'fentanyl',
+  scenario: DRUGS.fentanyl.defaultScenario,
+  toggleAt: null, // naloxone, or whatever the loaded drug's antidote is
   daylight: 0, // target
   dayness: 0, // eased, drives both the scene and the pupil baseline
 };
 
-// nodding / blink state machine. Episodes are scheduled in SIMULATED time (so they thin out
-// correctly as the drug wears off) but animated in WALL time (so fast-forward stays legible).
-const eye = {
+const drug = () => DRUGS[sim.drug];
+const tMax = () => drug().tMax(sim.scenario);
+
+// Shared body state. The *targets* come from the loaded drug; the smoothing and the blink
+// machine live here so every module animates consistently.
+const view = {
   lid: 0.04, lidBase: 0.04, droop: 0, fade: 0, sway: 1, roll: 0,
   blinkAt: -9, blinkDur: 0.16, nextBlink: 2,
-  nodUntil: -1, nodDepth: 0, nextNodCheck: 0,
+  lapse: null,
+  mem: {}, // per-drug scratch space for stochastic episodes
 };
 
 const smooth = (cur, target, dt, rate) => cur + (target - cur) * (1 - Math.exp(-rate * dt));
 
-function updateEye(dt, s) {
+function updateView(dt, s) {
   const wall = performance.now() / 1000;
+  const b = drug().behaviour(s, { dt, simT: sim.t, mem: view.mem });
 
-  // spontaneous blinks: a normal blink is ~0.15 s; opioid sedation lengthens the closed
-  // phase and spaces blinks out. Animated analytically so it never leaves the lid half-shut.
-  if (wall > eye.nextBlink) {
-    eye.blinkAt = wall;
-    eye.blinkDur = 0.15 + 0.75 * s.sedation;
-    eye.nextBlink = wall + 2.5 + Math.random() * 4 + 5 * s.sedation;
+  // Spontaneous blinks: a normal blink is ~0.15 s. Opioid sedation lengthens the closed
+  // phase and spaces them out; cannabis dries the eye and makes them more frequent.
+  // Animated analytically so it never leaves the lid half-shut.
+  if (wall > view.nextBlink) {
+    view.blinkAt = wall;
+    view.blinkDur = b.blinkDur ?? 0.16;
+    view.nextBlink = wall + (b.blinkEvery ?? 3) + Math.random() * 4;
   }
-  const bp = (wall - eye.blinkAt) / eye.blinkDur;
+  const bp = (wall - view.blinkAt) / view.blinkDur;
   const blinking = bp >= 0 && bp <= 1 ? Math.sin(bp * Math.PI) ** 0.6 : 0;
 
-  // "nodding": micro-sleeps with loss of head control, the signature of the opioid plateau
-  if (sim.t > eye.nextNodCheck) {
-    eye.nextNodCheck = sim.t + 0.5;
-    const p = Math.max(0, s.sedation - 0.42) * 0.9; // per half-simulated-minute
-    if (Math.random() < p) {
-      eye.nodDepth = Math.min(1, 0.45 + s.sedation * 0.7);
-      eye.nodUntil = sim.t + 0.25 + Math.random() * (1 + 14 * s.sedation); // sim minutes
-    }
-  }
-  const nodding = sim.t < eye.nodUntil ? eye.nodDepth : 0;
-
-  // unresponsive / arrested: lids closed, consciousness gone
-  const out = Math.max(s.apnoea > 0.25 || s.dead ? 1 : 0, s.sedation > 0.93 ? 1 : 0);
-
-  const droopTarget = Math.max(nodding * 0.9, out, Math.max(0, s.sedation - 0.3) * 0.5);
-  const fadeTarget = Math.max(out * 0.98, nodding * 0.85, s.sedation > 0.8 ? 0.2 : 0);
-
   // the droop component is smoothed; the blink is not, so it stays crisp
-  const droopLid = Math.min(1, Math.max(out, nodding, 0.04 + s.sedation * 0.42));
-  eye.lidBase = smooth(eye.lidBase, droopLid, dt, 3.2);
-  eye.lid = Math.max(blinking, eye.lidBase);
-  eye.droop = smooth(eye.droop, droopTarget, dt, 1.4);
-  eye.fade = smooth(eye.fade, fadeTarget, dt, nodding || out ? 1.8 : 1.0);
-  eye.sway = smooth(eye.sway, 1 + s.sedation * 7 + s.rush * 4, dt, 0.8);
-  eye.roll = smooth(eye.roll, (nodding ? 0.09 : 0) + s.sedation * 0.03, dt, 1.0);
+  view.lidBase = smooth(view.lidBase, b.lid, dt, 3.2);
+  view.lid = Math.max(blinking, view.lidBase);
+  view.droop = smooth(view.droop, b.droop, dt, 1.4);
+  view.fade = smooth(view.fade, b.fade, dt, b.urgent ? 1.8 : 1.0);
+  view.sway = smooth(view.sway, b.sway, dt, 0.8);
+  view.roll = smooth(view.roll, b.roll, dt, 1.0);
+  view.lapse = b.lapse ?? null;
 }
 
+const RAW_OVERRIDE = {
+  uBlur: 0, uGlow: 0, uLight: 1, uLid: 0, uFade: 0,
+  uVignette: 0, uGrain: 0, uWarm: 0, uDesat: 0, uDouble: 0, uPulse: 0,
+};
+
 function applyOptics(s) {
-  // retinal illuminance: pupil AREA, the single largest visual change
-  uniforms.uLight.value = s.lightFraction * (1 - 0.25 * s.hypoxia);
-  // ...but how much of that loss is *felt* depends on how much adaptive headroom the
-  // ambient light leaves. Daylight absorbs most of it; night has none to give.
-  uniforms.uAdapt.value = 0.62 - 0.4 * sim.dayness;
-
-  // accommodation + convergence failure (labelled "blurred vision" for every fentanyl product)
-  uniforms.uBlur.value = 5.5 * Math.min(1, s.ce * 0.5 + s.sedation * 0.75) + 2.5 * s.hypoxiaVis;
-  uniforms.uDouble.value = Math.max(0, s.sedation - 0.3) * 1.1;
-
-  // veiling glare: small pupil + tear film + half-closed lid smears every light source
-  uniforms.uGlow.value = 0.015 + 0.4 * Math.min(1, s.sedation + s.ce * 0.35);
-
-  // colour: subjective warmth, then hypoxic loss (red-green first)
-  uniforms.uWarm.value = Math.min(0.75, s.euphoria * 0.5 + s.rush * 0.45);
-  uniforms.uRedLoss.value = Math.max(s.hypoxiaVis, 0.5 * s.hypoxia);
-  uniforms.uDesat.value = 0.1 * s.sedation + 0.5 * s.hypoxiaVis + 0.3 * s.withdrawal;
-
-  // field: peripheral (rod-rich) sensitivity falls faster than central under hypoxia
-  uniforms.uVignette.value = 0.14 + 0.74 * s.hypoxiaVis + 0.2 * s.sedation;
-
-  // quantal noise is a scotopic phenomenon: a daylit retina is not photon-starved
-  uniforms.uGrain.value = (0.3 * (1 - s.lightFraction) + 0.6 * s.hypoxiaVis) * (1 - 0.8 * sim.dayness);
-  uniforms.uPulse.value = s.hypoxia;
-  uniforms.uLid.value = eye.lid;
-  uniforms.uFade.value = eye.fade;
+  const o = drug().optics(s, { dayness: sim.dayness });
+  for (const [k, v] of Object.entries(o)) if (uniforms[k]) uniforms[k].value = v;
+  uniforms.uLid.value = view.lid;
+  uniforms.uFade.value = view.fade;
+  if (window.__raw) for (const [k, v] of Object.entries(RAW_OVERRIDE)) uniforms[k].value = v;
 }
 
 // ---------------------------------------------------------------------------
@@ -150,44 +123,58 @@ function applyOptics(s) {
 const $ = (id) => document.getElementById(id);
 const els = {
   phase: $('phase'), clock: $('vClock'), speed: $('vSpeed'),
-  pupil: $('vPupil'), bPupil: $('bPupil'),
-  resp: $('vResp'), bResp: $('bResp'), respNote: $('vRespNote'),
-  spo2: $('vSpo2'), bSpo2: $('bSpo2'), spo2Note: $('vSpo2Note'),
-  sed: $('vSed'), bSed: $('bSed'), sedNote: $('vSedNote'),
-  notes: $('noteList'), time: $('time'), play: $('playBtn'), curve: $('curve'),
+  vitals: $('vitalsList'), notes: $('noteList'), notesHead: $('notesHead'),
+  time: $('time'), play: $('playBtn'), curve: $('curve'),
   cap: $('caption'), capTitle: $('capTitle'), capSub: $('capSub'),
+  scenarioSeg: $('scenarioSeg'), drugSeg: $('drugSeg'),
+  toggleWrap: $('toggleWrap'), toggleBox: $('toggleBox'), toggleLabel: $('toggleLabel'),
+  ticks: $('ticks'), brandDrug: $('brandDrug'),
 };
 
-/** The screen goes black when the observer does. Say why, or it reads as a bug. */
+/** The caption names what the image cannot show — a blackout, or a dropped thread. */
 function updateCaption(s) {
-  let title = null, sub = '', alarm = '0';
-  if (s.dead) {
-    title = 'no spontaneous circulation';
-    sub = 'The drug level is still falling exactly as the curve predicts. That is the whole point: the pharmacology recovers, the person does not. Scrub back and give naloxone in the first minutes.';
-    alarm = '1';
-  } else if (s.apnoea > 0.25) {
-    title = 'unconscious · not breathing';
-    sub = `${s.anoxic.toFixed(1)} minutes without oxygen. No struggle, no sound, no warning — this is what an overdose actually looks like from inside and outside.`;
-    alarm = '1';
-  } else if (eye.fade > 0.62) {
-    title = 'nodded out';
-    sub = 'Still breathing. Time keeps passing unobserved — look at the wall clock when the lids come back up.';
-  }
-  els.cap.hidden = title === null;
-  els.cap.dataset.alarm = alarm;
-  if (title) { els.capTitle.textContent = title; els.capSub.textContent = sub; }
+  const c = drug().caption(s, view);
+  els.cap.hidden = !c;
+  els.cap.dataset.alarm = c?.alarm ? '1' : '0';
+  if (c) { els.capTitle.textContent = c.title; els.capSub.textContent = c.sub; }
 }
 
-let cached = { scn: null, nal: null, pts: null };
+let vitalKeys = '';
+function renderVitals(list) {
+  const keys = list.map((v) => v.key).join(',');
+  if (keys !== vitalKeys) {
+    vitalKeys = keys;
+    els.vitals.innerHTML = list.map((v) => `
+      <div class="vital" data-k="${v.key}">
+        <label>${v.label}</label>
+        <strong class="${v.wide ? 'wide' : ''}"><span data-f="value"></span>${v.unit ? ` ${v.unit}` : ''}</strong>
+        <div class="bar"><i data-f="bar"></i></div>
+        <small data-f="note"></small>
+      </div>`).join('');
+  }
+  for (const v of list) {
+    const el = els.vitals.querySelector(`[data-k="${v.key}"]`);
+    if (!el) continue;
+    el.querySelector('[data-f="value"]').textContent = v.value;
+    const bar = el.querySelector('[data-f="bar"]');
+    bar.style.width = pct(v.fill);
+    bar.dataset.alarm = v.alarm ? '1' : '0';
+    el.querySelector('[data-f="note"]').textContent = v.note ?? '';
+  }
+}
+
+let cached = { key: null, pts: null };
 function drawCurve() {
   const g = els.curve.getContext('2d');
   const W = els.curve.width, H = els.curve.height;
-  if (cached.scn !== sim.scenario || cached.nal !== sim.naloxoneAt) {
-    cached = { scn: sim.scenario, nal: sim.naloxoneAt, pts: curve(sim.scenario, sim.tMax, 240, sim.naloxoneAt) };
+  const key = `${sim.drug}|${sim.scenario}|${sim.toggleAt}`;
+  if (cached.key !== key) {
+    cached = { key, pts: drug().curve(sim.scenario, tMax(), 240, sim.toggleAt) };
   }
   const pts = cached.pts;
+  const top = drug().curveMax;
   g.clearRect(0, 0, W, H);
-  const yOf = (v) => H - 4 - Math.min(1, v / 1.6) * (H - 12);
+  const yOf = (v) => H - 4 - Math.min(1, v / top) * (H - 12);
   g.strokeStyle = 'rgba(255,255,255,.10)';
   g.beginPath(); g.moveTo(0, yOf(1)); g.lineTo(W, yOf(1)); g.stroke();
   g.beginPath();
@@ -201,7 +188,7 @@ function drawCurve() {
   g.beginPath();
   pts.forEach((v, i) => { const x = (i / (pts.length - 1)) * W; i ? g.lineTo(x, yOf(v)) : g.moveTo(x, yOf(v)); });
   g.stroke();
-  const px = (sim.t / sim.tMax) * W;
+  const px = (sim.t / tMax()) * W;
   g.strokeStyle = '#ff6b5a'; g.lineWidth = 1;
   g.beginPath(); g.moveTo(px, 0); g.lineTo(px, H); g.stroke();
 }
@@ -210,7 +197,7 @@ const fmt = (m) => {
   const h = Math.floor(m / 60), mm = Math.floor(m % 60), s = Math.floor((m % 1) * 60);
   return h ? `${h}:${String(mm).padStart(2, '0')}:${String(s).padStart(2, '0')}` : `${String(mm).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 };
-const pct = (v) => `${Math.max(0, Math.min(100, v * 100)).toFixed(0)}%`;
+const pct = (v) => `${Math.max(0, Math.min(100, (v || 0) * 100)).toFixed(0)}%`;
 
 let hudAccum = 0;
 function updateHud(s, dt) {
@@ -218,34 +205,15 @@ function updateHud(s, dt) {
   if (hudAccum < 0.1) return;
   hudAccum = 0;
 
+  const d = drug();
   els.clock.textContent = fmt(sim.t);
-  els.phase.textContent = phaseName(s);
-  els.phase.dataset.alarm = s.apnoea > 0.25 || s.dead ? '1' : '0';
+  const c = d.caption(s, view);
+  els.phase.textContent = d.phase(s);
+  els.phase.dataset.alarm = c?.alarm ? '1' : '0';
 
-  els.pupil.textContent = s.pupil.toFixed(1);
-  // fraction of the constriction available in *this* lighting, so the bar still reads
-  // 0-100 % when daylight has already shrunk the baseline
-  els.bPupil.style.width = pct((s.pupil0 - s.pupil) / Math.max(0.1, s.pupil0 - s.pupilMin));
-  els.pupil.parentElement.nextElementSibling.nextElementSibling.textContent =
-    `admitting ${Math.round(s.lightFraction * 100)}% of baseline light`;
+  renderVitals(d.vitals(s));
 
-  els.resp.textContent = s.resp.toFixed(1);
-  els.bResp.style.width = pct(1 - s.resp / 16);
-  els.respNote.textContent = s.apnoea > 0.25 ? 'APNOEA — breaths have stopped'
-    : s.resp < 8 ? 'dangerously slow, shallow' : s.resp < 11 ? 'slow' : 'regular';
-  els.bResp.dataset.alarm = s.resp < 8 ? '1' : '0';
-
-  els.spo2.textContent = Math.round(s.spo2);
-  els.bSpo2.style.width = pct((99 - s.spo2) / 40);
-  els.spo2Note.textContent = s.spo2 > 94 ? 'normal' : s.spo2 > 89 ? 'mild hypoxaemia'
-    : s.spo2 > 80 ? 'hypoxaemia — colour vision failing' : 'severe hypoxia — grey-out, cyanosis';
-  els.bSpo2.dataset.alarm = s.spo2 < 90 ? '1' : '0';
-
-  els.sed.textContent = sedationLabel(s);
-  els.bSed.style.width = pct(s.sedation);
-  els.sedNote.textContent = eye.fade > 0.5 && s.apnoea < 0.25 ? 'nodded out — time is passing unobserved' : 'MOAA/S-like scale';
-
-  els.notes.innerHTML = notes(s)
+  els.notes.innerHTML = d.notes(s)
     .slice(0, 5)
     .map(([k, v]) => `<li><b>${k}</b>${v}</li>`)
     .join('');
@@ -258,14 +226,63 @@ function updateHud(s, dt) {
 // ---------------------------------------------------------------------------
 // controls
 // ---------------------------------------------------------------------------
+function buildTicks() {
+  const d = drug();
+  const ticks = d.ticksFor ? d.ticksFor(sim.scenario) : d.ticks;
+  els.ticks.innerHTML = ticks.map(([at, label]) => `<span style="left:${at}%">${label}</span>`).join('');
+}
+
+function selectScenario(key, { reset = true } = {}) {
+  const d = drug();
+  sim.scenario = key;
+  els.scenarioSeg.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x.dataset.scn === key));
+  els.notesHead.textContent = `what you are seeing — ${d.scenarios[key].label}`;
+  document.querySelector('#notes .blurb')?.remove();
+  const p = document.createElement('p');
+  p.className = 'blurb';
+  p.textContent = d.scenarios[key].blurb;
+  $('notes').insertBefore(p, els.notes);
+  els.time.max = String(tMax());
+  buildTicks();
+  if (reset) { sim.t = Math.min(sim.t, tMax()); }
+  view.mem = {};
+  cached.key = null;
+}
+
+function selectDrug(id) {
+  sim.drug = id;
+  const d = drug();
+  els.drugSeg.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x.dataset.drug === id));
+  els.brandDrug.textContent = `/ ${d.label}`;
+
+  els.scenarioSeg.innerHTML = Object.entries(d.scenarios)
+    .map(([k, v]) => `<button data-scn="${k}">${v.label}</button>`).join('');
+  els.scenarioSeg.querySelectorAll('button').forEach((b) => {
+    b.onclick = () => selectScenario(b.dataset.scn);
+  });
+
+  // the antidote control only exists for drugs that have one
+  els.toggleWrap.hidden = !d.toggle;
+  if (d.toggle) { els.toggleLabel.textContent = d.toggle.label; els.toggleBox.checked = false; }
+  sim.toggleAt = null;
+
+  sim.t = 0;
+  sim.playing = false;
+  els.play.textContent = '▶ start';
+  vitalKeys = '';
+  // do not inherit the previous drug's posture: a body mid-nod should not carry over
+  Object.assign(view, { lid: 0.04, lidBase: 0.04, droop: 0, fade: 0, sway: 1, roll: 0, lapse: null });
+  selectScenario(d.defaultScenario);
+}
+
 els.play.onclick = () => {
   sim.playing = !sim.playing;
-  if (sim.playing && sim.t >= sim.tMax - 0.01) sim.t = 0;
+  if (sim.playing && sim.t >= tMax() - 0.01) sim.t = 0;
   els.play.textContent = sim.playing ? '❚❚ pause' : sim.t > 0 ? '▶ resume' : '▶ start';
 };
 els.time.oninput = () => {
   sim.t = parseFloat(els.time.value);
-  eye.nodUntil = -1;
+  view.mem = {};
 };
 document.querySelectorAll('.speeds button').forEach((b) => {
   b.onclick = () => {
@@ -282,29 +299,22 @@ document.querySelectorAll('#ambientSeg button').forEach((b) => {
     sim.daylight = +b.dataset.amb;
   };
 });
-document.querySelectorAll('#scenarioSeg button').forEach((b) => {
-  b.onclick = () => {
-    document.querySelectorAll('#scenarioSeg button').forEach((x) => x.classList.remove('on'));
-    b.classList.add('on');
-    sim.scenario = b.dataset.scn;
-    document.querySelector('#notes h4').textContent = `what you are seeing — ${SCENARIOS[sim.scenario].label}`;
-    document.querySelector('#notes .blurb')?.remove();
-    const p = document.createElement('p');
-    p.className = 'blurb';
-    p.textContent = SCENARIOS[sim.scenario].blurb;
-    $('notes').insertBefore(p, els.notes);
-  };
+els.drugSeg.innerHTML = DRUG_ORDER
+  .map((id) => `<button data-drug="${id}">${DRUGS[id].label}</button>`).join('');
+els.drugSeg.querySelectorAll('button').forEach((b) => {
+  b.onclick = () => selectDrug(b.dataset.drug);
 });
-$('naloxone').onchange = (e) => { sim.naloxoneAt = e.target.checked ? sim.t : null; };
+
+els.toggleBox.onchange = (e) => { sim.toggleAt = e.target.checked ? sim.t : null; cached.key = null; };
 $('infoBtn').onclick = () => { $('sheet').hidden = false; sim.playing = false; els.play.textContent = '▶ resume'; };
 $('sheetClose').onclick = () => { $('sheet').hidden = true; };
 addEventListener('keydown', (e) => {
   if (e.code === 'Space') { e.preventDefault(); els.play.click(); }
-  if (e.key === 'ArrowRight') sim.t = Math.min(sim.tMax, sim.t + (e.shiftKey ? 10 : 1));
+  if (e.key === 'ArrowRight') sim.t = Math.min(tMax(), sim.t + (e.shiftKey ? 10 : 1));
   if (e.key === 'ArrowLeft') sim.t = Math.max(0, sim.t - (e.shiftKey ? 10 : 1));
   if (e.key === 'Escape') $('sheet').hidden = true;
 });
-document.querySelector('#scenarioSeg button.on').click();
+selectDrug('fentanyl');
 
 // The sheet is one click away rather than forced open — people can look at the thing
 // first and find out where the numbers came from when they want to.
@@ -318,9 +328,10 @@ function frame(now) {
   last = now;
   renderer.info.reset();
 
+  const span = tMax();
   if (sim.playing) {
-    sim.t = Math.min(sim.tMax, sim.t + (dt / 60) * sim.speed);
-    if (sim.t >= sim.tMax) { sim.playing = false; els.play.textContent = '▶ restart'; }
+    sim.t = Math.min(span, sim.t + (dt / 60) * sim.speed);
+    if (sim.t >= span) { sim.playing = false; els.play.textContent = '▶ restart'; }
   }
 
   // ease the ambient change rather than snapping: the point of the toggle is the
@@ -328,13 +339,23 @@ function frame(now) {
   sim.dayness = smooth(sim.dayness, sim.daylight, dt, 1.8);
   world.setDayness(sim.dayness);
 
-  const s = state(sim.t, sim.scenario, sim.naloxoneAt, sim.dayness);
-  updateEye(dt, s);
+  const s = drug().state(sim.t, {
+    scenario: sim.scenario, toggleAt: sim.toggleAt, dayness: sim.dayness,
+  });
+  updateView(dt, s);
   applyOptics(s);
   uniforms.uTime.value = now / 1000;
-  world.update(dt, sim.t, s, eye);
-  if (window.__raw) { uniforms.uBlur.value = 0; uniforms.uGlow.value = 0; uniforms.uLight.value = 1; uniforms.uLid.value = 0; uniforms.uFade.value = 0; uniforms.uVignette.value = 0; uniforms.uGrain.value = 0; uniforms.uWarm.value = 0; uniforms.uDesat.value = 0; uniforms.uDouble.value = 0; }
-  window.__dbg = { t: sim.t, light: +uniforms.uLight.value.toFixed(3), blur: +uniforms.uBlur.value.toFixed(2), glow: +uniforms.uGlow.value.toFixed(2), lid: +uniforms.uLid.value.toFixed(2), fade: +uniforms.uFade.value.toFixed(2), vig: +uniforms.uVignette.value.toFixed(2) };
+  // the scene wants a breathing rate; drugs that do not model one pulse with the heart
+  world.update(dt, sim.t, { resp: s.resp ?? s.hr ?? 14, sedation: s.sedation ?? 0 }, view);
+  window.__dbg = {
+    t: sim.t,
+    light: +uniforms.uLight.value.toFixed(3),
+    blur: +uniforms.uBlur.value.toFixed(2),
+    glow: +uniforms.uGlow.value.toFixed(2),
+    lid: +uniforms.uLid.value.toFixed(2),
+    fade: +uniforms.uFade.value.toFixed(2),
+    vig: +uniforms.uVignette.value.toFixed(2),
+  };
   updateHud(s, dt);
 
   renderer.setRenderTarget(rt);

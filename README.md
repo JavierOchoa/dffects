@@ -4,7 +4,7 @@ A side project: I wanted to know what the research actually says a drug does to 
 vision, so I built a thing that renders it. Every visual channel is wired to a published
 measurement rather than to vibes.
 
-First module: **fentanyl**.
+Two modules so far: **fentanyl** and **cannabis**.
 
 <sub>If someone may be overdosing — unresponsive, slow or stopped breathing, gurgling or
 snoring sounds, blue-grey lips, pinpoint pupils — call emergency services, give naloxone if
@@ -31,10 +31,32 @@ things in the scene are deliberate probes:
 | Street lamps and headlights | glare, and how much light a pinpoint pupil admits |
 | Cars and a passing pedestrian | motion tracking and peripheral field |
 
-Controls: play at **1× real time**, or fast-forward 10× / 60× / 300×; scrub the full four
-hours; switch between a clinical analgesic dose, a high non-medical dose, an overdose
-trajectory, and a tolerant daily user; toggle **night / daylight**; and give naloxone at any
-point on the curve.
+Controls: pick a **drug**, play at **1× real time** or fast-forward 10× / 60× / 300×, scrub
+the whole curve, switch **scenario**, toggle **night / daylight**, and — where the drug has
+an antidote — give it at any point on the curve.
+
+### The two modules are built differently, on purpose
+
+Fentanyl was unusually easy to render. Its headline effects are *optical* — pupil area,
+accommodation, ptosis, hypoxia — and all of them have published numbers in millimetres and
+percent, so "render the measurement" works directly.
+
+Cannabis is not like that. Its hallmark effects are cognitive — time distortion, memory
+lapses, attentional narrowing, anxiety — and there is no honest way to turn "impaired
+delayed verbal recall" into a pixel shader. So that module deliberately leaves the image
+nearly alone and puts the effects in the instruments and the clock. Two findings force
+that restraint, and both contradict what people expect:
+
+- **Vision is largely intact.** Acuity, refraction, visual fields, binocular fusion and
+  colour vision are not significantly altered (Hepler & Frank). Blurring the scene would
+  have looked more impressive and been an invention.
+- **THC constricts pupils, it does not dilate them.** "THC does not cause mydriasis, but
+  rather miosis" (Kleine-Brueggeney et al. 2025). What it really does is dampen the pupil's
+  light *reflex* — 23.5 % → 15.0 % relative amplitude — so bright things bloom and linger.
+
+The nicest accident of having both: the **same wall clock** in the **same scene** is read
+two opposite ways. Under fentanyl, time vanishes unobserved during a nod. Under cannabis,
+time dilates and the clock keeps reading lower than it should.
 
 ### Night and daylight are not a skin
 
@@ -57,7 +79,10 @@ a roadside pupil check is done with a torch.
 
 ## How it is built
 
-- `src/pharmaco.js` — the model. A three-exponential plasma curve for an IV bolus convolved
+- `src/drugs/` — one file per drug, each owning its own pharmacology, instruments, body
+  behaviour and uniform mapping. Adding a drug means adding a file; the scene, the eye
+  pass, the clock and the blink machine know nothing about which one is loaded.
+- `src/pharmaco.js` — the fentanyl model. A three-exponential plasma curve for an IV bolus convolved
   with **two** effect-site compartments (k<sub>e0</sub>), because analgesia/sedation and
   miosis have measurably different lags. Emax/Hill models then map concentration to pupil
   diameter, respiratory rate, SpO₂ and sedation. Pure functions of `(t, scenario,
@@ -128,6 +153,32 @@ Every number below is a published landmark the model is tuned to hit:
 
 An untreated respiratory arrest in this model does **not** recover when the drug
 redistributes. That would be the most dangerous inaccuracy the tool could contain.
+
+## Cannabis calibration targets
+
+| Landmark | Value | Source |
+| --- | --- | --- |
+| Plasma THC peaks after smoking | 7–8 min from first puff | Perez-Reyes et al. 1982 |
+| Peak high and peak HR come *after* the plasma peak | counter-clockwise hysteresis | Perez-Reyes 1982; Schwope et al. 2012 |
+| Peak drug effect | ~10–30 min | Spindle et al. 2018 |
+| HR and THC back to baseline | 3–4 h | Spindle et al. 2018 |
+| Some subjective and cognitive effects persist | up to ~6 h | Spindle et al. 2018 |
+| Heart rate | +32 bpm; >100 bpm in 5 of 6 subjects | Kanakis et al. 1976 |
+| Time overestimation, not dose-related, absent in frequent users | d = 0.31–0.63 | Sewell et al. 2012 |
+| Pupil | miosis, not mydriasis; light reflex 23.5 % → 15.0 % | Kleine-Brueggeney et al. 2025 |
+| Acuity, fields, colour vision | **not** significantly altered | Hepler & Frank |
+| Delayed verbal memory and balance impaired; balance recovers | within ~1 h | Bidwell et al. 2020 |
+| Heavy users essentially unimpaired on tracking/divided attention | — | Ramaekers et al. 2009 |
+| Psychotomimetic response, dose-related, blunted by frequent use | 44.75 % of IV THC infusions | Ganesh et al. 2020 |
+| Driving-related skills recover | ~5 h inhaled, longer oral | McCartney et al. 2021 |
+
+One disagreement is left visible rather than tidied away: McCartney's meta-analysis found
+no significant effect on time perception as a driving-related skill, while the dedicated
+studies find it reliably. The module follows the dedicated studies and says so.
+
+Tolerance is modelled as **selective**, because that is what the data shows: frequent users
+lose the time distortion and most of the cognitive impairment, but keep the tachycardia and
+the red eye.
 
 ## Honest limits
 

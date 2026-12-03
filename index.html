@@ -15,7 +15,7 @@
 
     <div id="hud">
       <header id="topbar">
-        <div class="brand">dffects<span>/ fentanyl</span></div>
+        <div class="brand">dffects<span id="brandDrug">/ fentanyl</span></div>
         <div id="phase" class="phase">— baseline —</div>
         <button id="infoBtn" class="ghost" title="Science & sources">science &amp; sources</button>
       </header>
@@ -26,30 +26,8 @@
           <strong id="vClock">00:00</strong>
           <small id="vSpeed">1× real time</small>
         </div>
-        <div class="vital">
-          <label>pupil diameter</label>
-          <strong><span id="vPupil">4.2</span> mm</strong>
-          <div class="bar"><i id="bPupil"></i></div>
-          <small>miosis — pinpoint pupils</small>
-        </div>
-        <div class="vital">
-          <label>respiratory rate</label>
-          <strong><span id="vResp">14</span> /min</strong>
-          <div class="bar"><i id="bResp"></i></div>
-          <small id="vRespNote">regular</small>
-        </div>
-        <div class="vital">
-          <label>SpO₂ (blood oxygen)</label>
-          <strong><span id="vSpo2">98</span> %</strong>
-          <div class="bar"><i id="bSpo2"></i></div>
-          <small id="vSpo2Note">normal</small>
-        </div>
-        <div class="vital">
-          <label>sedation / responsiveness</label>
-          <strong id="vSed">awake, alert</strong>
-          <div class="bar"><i id="bSed"></i></div>
-          <small id="vSedNote">MOAA/S-like scale</small>
-        </div>
+        <!-- instruments are generated from the loaded drug module -->
+        <div id="vitalsList"></div>
         <div class="vital">
           <label>effect-site concentration</label>
           <canvas id="curve" width="260" height="78"></canvas>
@@ -58,7 +36,7 @@
       </aside>
 
       <section id="notes">
-        <h4>what you are seeing</h4>
+        <h4 id="notesHead">what you are seeing</h4>
         <ul id="noteList"></ul>
       </section>
 
@@ -67,14 +45,7 @@
           <button id="playBtn" class="primary">▶ start</button>
           <div class="scrub">
             <input id="time" type="range" min="0" max="240" step="0.05" value="0" />
-            <div class="ticks">
-              <span style="left:0%">0</span>
-              <span style="left:12.5%">30m</span>
-              <span style="left:25%">1h</span>
-              <span style="left:50%">2h</span>
-              <span style="left:75%">3h</span>
-              <span style="left:100%">4h</span>
-            </div>
+            <div class="ticks" id="ticks"></div>
           </div>
           <div class="speeds" role="group" aria-label="playback speed">
             <button data-s="1" class="on">1×</button>
@@ -84,17 +55,13 @@
           </div>
         </div>
         <div class="row small">
-          <div class="seg" id="scenarioSeg" role="group" aria-label="scenario">
-            <button data-scn="clinical" class="on">clinical analgesic dose</button>
-            <button data-scn="recreational">high, non-medical dose</button>
-            <button data-scn="overdose">overdose trajectory</button>
-            <button data-scn="tolerant">daily user (tolerant)</button>
-          </div>
+          <div class="seg drugs" id="drugSeg" role="group" aria-label="drug"></div>
+          <div class="seg" id="scenarioSeg" role="group" aria-label="scenario"></div>
           <div class="seg" id="ambientSeg" role="group" aria-label="ambient light" title="Ambient light sets where the pupil starts, and so how much the drug has left to take">
             <button data-amb="0" class="on">night</button>
             <button data-amb="1">daylight</button>
           </div>
-          <label class="chk"><input id="naloxone" type="checkbox" /> naloxone given at current time</label>
+          <label class="chk" id="toggleWrap"><input id="toggleBox" type="checkbox" /> <span id="toggleLabel"></span></label>
           <span class="hint">drag the slider · <kbd>space</kbd> play · <kbd>←/→</kbd> scrub</span>
         </div>
       </footer>
@@ -182,6 +149,83 @@
             </tr>
           </tbody>
         </table>
+
+        <h3>Cannabis is built the other way round</h3>
+        <p>
+          Fentanyl was unusually easy to render: its headline effects are <em>optical</em> — pupil area,
+          accommodation, ptosis, hypoxia — and all of them have published numbers in millimetres and percent.
+          Cannabis is not like that. Its hallmark effects are cognitive, and there is no honest way to turn
+          “impaired delayed verbal recall” into a pixel shader. So that module deliberately leaves the image
+          nearly alone and puts the effects in the instruments and the clock. Two findings force that restraint,
+          and both contradict what people expect:
+        </p>
+        <table>
+          <thead><tr><th>On screen</th><th>Mechanism</th><th>Evidence</th></tr></thead>
+          <tbody>
+            <tr>
+              <td>The scene stays sharp. No blur, no colour loss.</td>
+              <td><strong>Vision is largely intact.</strong> This is the single most surprising result in the
+                module, and the reason it would have been easy to fake something more impressive.</td>
+              <td>Hepler &amp; Frank: central visual acuity, refraction, peripheral visual fields, binocular
+                fusion and colour vision were <em>not</em> significantly altered by smoked cannabis.</td>
+            </tr>
+            <tr>
+              <td>Pupils get slightly <em>smaller</em>, not larger; lamps bloom and linger</td>
+              <td><strong>Miosis, not mydriasis</strong>, and a mild one — about 0.6&nbsp;mm against fentanyl’s
+                2.3&nbsp;mm. What THC really does is dampen the pupillary light <em>reflex</em>, so the eye is
+                slower to defend itself against bright sources. The red eye everyone recognises is conjunctival
+                blood vessels, not the pupil.</td>
+              <td>Kleine-Brueggeney et&nbsp;al. 2025: “THC does not cause mydriasis, but rather miosis”; relative
+                amplitude of the light reflex fell 23.5&nbsp;% → 15.0&nbsp;% at 20&nbsp;min. Brown et&nbsp;al.
+                1977; Hepler 1972 (conjunctival hyperaemia, reduced tear secretion, lower IOP).</td>
+            </tr>
+            <tr>
+              <td>The wall clock reads lower than it should</td>
+              <td><strong>Time dilation.</strong> The internal clock speeds up, so an interval feels longer than
+                it was. This is the exact inverse of the opioid nod, where time vanishes unobserved — the same
+                clock in the same scene, read two opposite ways.</td>
+              <td>Sewell et&nbsp;al. 2012: time overestimation and underproduction at all doses, effect sizes
+                d&nbsp;=&nbsp;0.31–0.63, explicitly <em>not</em> dose-related, and absent in frequent users.
+                (Note the tension: McCartney’s 2021 meta-analysis found no significant effect on time perception
+                as a driving-related skill. The module follows the dedicated studies and flags the disagreement.)</td>
+            </tr>
+            <tr>
+              <td>A throb in the periphery, at the modelled rate</td>
+              <td><strong>Tachycardia</strong> — the most reliable physical sign, and the one tolerance spares
+                longest. It is also what anxiety attaches itself to: the racing heart arrives first and the
+                interpretation follows it.</td>
+              <td>Kanakis et&nbsp;al. 1976: +32&nbsp;bpm, &gt;100&nbsp;bpm in 5 of 6 subjects, dose-related.
+                Spindle et&nbsp;al. 2018: heart rate peaks within 30&nbsp;min, back to baseline by 3–4&nbsp;h.</td>
+            </tr>
+            <tr>
+              <td>Captions that say a thread was dropped — while nothing changes</td>
+              <td><strong>Memory and attention.</strong> Rendering this as a blackout would misrepresent it as
+                unconsciousness. Nothing visual changes during a lapse, which is precisely why it is so hard to
+                notice in yourself.</td>
+              <td>Bidwell et&nbsp;al. 2020 (delayed verbal memory, postural balance); Ramaekers et&nbsp;al. 2009;
+                McCartney et&nbsp;al. 2021 (divided attention, tracking, working memory).</td>
+            </tr>
+            <tr>
+              <td>Sway that settles before the rest of it does</td>
+              <td><strong>Postural instability</strong>, worse with the eyes closed where proprioception has to
+                carry it alone — and on a faster clock than the high.</td>
+              <td>Bidwell et&nbsp;al. 2020: balance impaired post-use, normalising within about an hour.</td>
+            </tr>
+          </tbody>
+        </table>
+        <p>
+          The <strong>oral</strong> scenario exists because that is where overconsumption actually happens.
+          Nothing arrives for half an hour or more, so people take more; then it peaks after a couple of hours
+          and lasts most of the day. There is no antidote control on this module, because there is no antidote,
+          and implying otherwise would be a lie. What there also is not, and this matters, is respiratory
+          depression — which is why the unpleasant end of cannabis looks nothing like the opioid one.
+        </p>
+        <p>
+          The <strong>tolerant</strong> scenario is the most interesting thing here. Tolerance is strikingly
+          <em>selective</em>: frequent users show no time distortion at all, essentially no impairment on
+          tracking and divided attention, and a blunted psychotomimetic response — yet the heart rate still
+          climbs and the eyes still redden. The physical signs outlast the cognitive ones by years.
+        </p>
 
         <h3>The time axis is real</h3>
         <p>
